@@ -1,0 +1,131 @@
+{
+  "name": "git-head-diff-highlighter",
+  "displayName": "Git HEAD 改动高亮",
+  "description": "高亮显示当前打开文件相对于最近一次 Git 提交（HEAD）的改动：新增行与修改行整行着色，并给出增删行数。",
+  "version": "0.1.0",
+  "publisher": "local-dev",
+  "license": "MIT",
+  "icon": "icons/icon.png",
+  "galleryBanner": {
+    "color": "#116329",
+    "theme": "dark"
+  },
+  "keywords": [
+    "git",
+    "diff",
+    "head",
+    "highlight",
+    "版本控制",
+    "高亮",
+    "对比",
+    "改动"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test \"test/*.test.js\""
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "gitDiffHighlight.refresh",
+        "title": "Git HEAD 高亮：刷新对比"
+      },
+      {
+        "command": "gitDiffHighlight.toggle",
+        "title": "Git HEAD 高亮：开启/关闭"
+      },
+      {
+        "command": "gitDiffHighlight.openDiff",
+        "title": "Git HEAD 高亮：打开 HEAD 对比视图",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "gitDiffHighlight.nextChange",
+        "title": "Git HEAD 高亮：跳到下一处改动"
+      },
+      {
+        "command": "gitDiffHighlight.prevChange",
+        "title": "Git HEAD 高亮：跳到上一处改动"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "gitDiffHighlight.openDiff",
+          "when": "resourceScheme == file",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Git HEAD 改动高亮",
+      "properties": {
+        "gitDiffHighlight.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否启用自动高亮（切换编辑文件、编辑、保存时自动刷新）。"
+        },
+        "gitDiffHighlight.ignoreWhitespace": {
+          "type": "boolean",
+          "default": false,
+          "description": "比较时忽略行首缩进与连续空白差异（仅改缩进的行不算改动）。"
+        },
+        "gitDiffHighlight.debounceMs": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "maximum": 5000,
+          "description": "编辑后延迟多少毫秒再重新对比。"
+        },
+        "gitDiffHighlight.maxFileSizeKB": {
+          "type": "number",
+          "default": 1024,
+          "minimum": 16,
+          "description": "超过此大小（KB）的文件不做高亮，避免大文件卡顿。"
+        },
+        "gitDiffHighlight.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "在状态栏显示当前文件相对 HEAD 的 +新增/-删除 行数。"
+        },
+        "gitDiffHighlight.added.backgroundColor": {
+          "type": "string",
+          "default": "rgba(46,160,67,0.18)",
+          "description": "新增行背景色（支持 rgba/十六进制色值）。"
+        },
+        "gitDiffHighlight.added.overviewRulerColor": {
+          "type": "string",
+          "default": "rgba(46,160,67,0.85)",
+          "description": "新增行在右侧概览标尺中的颜色。"
+        },
+        "gitDiffHighlight.modified.backgroundColor": {
+          "type": "string",
+          "default": "rgba(210,153,34,0.20)",
+          "description": "修改行背景色（替换了 HEAD 中原有行的行）。"
+        },
+        "gitDiffHighlight.modified.overviewRulerColor": {
+          "type": "string",
+          "default": "rgba(210,153,34,0.90)",
+          "description": "修改行在右侧概览标尺中的颜色。"
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.3"
+  }
+}

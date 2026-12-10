@@ -1,0 +1,7 @@
+.vscode/**
+src/**
+test/**
+PUBLISHING.md
+**/*.ts
+.gitignore
+tsconfig.json
