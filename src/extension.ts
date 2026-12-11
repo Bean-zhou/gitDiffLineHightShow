@@ -38,6 +38,8 @@ const resultByUri = new Map<string, StoredResult>();
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const headUriByDocUri = new Map<string, vscode.Uri>();
 const headChangeEmitter = new vscode.EventEmitter<vscode.Uri>();
+/** 每个仓库上次已知的 HEAD sha（探活对比用；无记录为 undefined）。 */
+const lastKnownShaByRoot = new Map<string, string | null>();
 
 function makeDecorationTypes(): void {
   addedType?.dispose();
@@ -175,6 +177,7 @@ async function updateEditor(editor: vscode.TextEditor): Promise<void> {
   if (doc.version !== version || epoch !== myEpoch) {
     return;
   }
+  lastKnownShaByRoot.set(repoRoot, sha);
 
   const isNewFile = baseline === null;
   const oldLines = baseline === null ? [] : splitLines(baseline);
@@ -227,10 +230,38 @@ function refreshVisibleEditors(): void {
 function invalidateEverything(): void {
   epoch++;
   clearGitCache();
+  lastKnownShaByRoot.clear();
   for (const uri of headUriByDocUri.values()) {
     headChangeEmitter.fire(uri);
   }
   refreshVisibleEditors();
+}
+
+/**
+ * 绕过 sha 缓存查一次当前 HEAD，与「上次已知」不同才全量刷新。
+ * 供窗口重新聚焦、定时轮询兜底调用：正常情况由 .git/refs 监听先触发，
+ * 监听万一漏报（被 watcherExclude 等设置挡住）时这里在数秒内补上。
+ */
+async function checkForHeadChange(): Promise<boolean> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.document.uri.scheme !== 'file') {
+    return false;
+  }
+  const root = await findRepoRoot(path.dirname(editor.document.uri.fsPath));
+  if (!root) {
+    return false;
+  }
+  const sha = await getHeadSha(root, true);
+  const known = lastKnownShaByRoot.get(root);
+  if (known === undefined) {
+    lastKnownShaByRoot.set(root, sha);
+    return false;
+  }
+  if (known === sha) {
+    return false;
+  }
+  invalidateEverything();
+  return true;
 }
 
 function scheduleUpdate(doc: vscode.TextDocument): void {
@@ -308,8 +339,11 @@ export function activate(context: vscode.ExtensionContext): void {
     onDidChange: headChangeEmitter.event,
   });
 
+  // git commit 不改 .git/HEAD（里面只是 "ref: refs/heads/main"），
+  // 真正被更新的是 .git/refs/heads/<分支>（或 pack 后的 packed-refs）。
+  // 之前的版本只盯 .git/HEAD，提交后收不到事件、高亮停在旧基线——这里必须包含 refs。
   const watchers: vscode.FileSystemWatcher[] = [];
-  for (const pattern of ['**/.git/HEAD', '**/.git/packed-refs']) {
+  for (const pattern of ['**/.git/HEAD', '**/.git/refs/**', '**/.git/packed-refs']) {
     const watcher = vscode.workspace.createFileSystemWatcher(pattern);
     const onChange = () => invalidateEverything();
     watcher.onDidChange(onChange);
@@ -318,9 +352,16 @@ export function activate(context: vscode.ExtensionContext): void {
     watchers.push(watcher);
   }
 
+  // 兜底轮询：监听漏报时也能感知外部提交。只发一次 rev-parse 探活，
+  // HEAD 没变时什么都不做；变了才走 invalidateEverything 全量刷新。
+  const pollTimer = setInterval(() => {
+    void checkForHeadChange();
+  }, 5000);
+
   const subscriptions: vscode.Disposable[] = [
     statusBar,
     provider,
+    { dispose: () => clearInterval(pollTimer) },
     { dispose: () => addedType.dispose() },
     { dispose: () => modifiedType.dispose() },
     ...watchers,
@@ -332,6 +373,12 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.window.onDidChangeVisibleTextEditors(() => refreshVisibleEditors()),
+    vscode.window.onDidChangeWindowState((e) => {
+      // 在外部终端提交后切回 VS Code 时立即探活（仅 HEAD 变了才刷新）
+      if (e.focused) {
+        void checkForHeadChange();
+      }
+    }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       const visible = vscode.window.visibleTextEditors.some(
         (editor) => editor.document === e.document,
@@ -341,10 +388,17 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      for (const editor of vscode.window.visibleTextEditors) {
-        if (editor.document === doc) {
-          void updateEditor(editor);
-        }
+      const matched = vscode.window.visibleTextEditors.filter(
+        (editor) => editor.document === doc,
+      );
+      if (matched.length === 0) {
+        return;
+      }
+      // 保存瞬间 HEAD 可能刚被外部提交，绕过 3 秒 sha 缓存，按最新基线刷新
+      clearGitCache();
+      epoch++;
+      for (const editor of matched) {
+        void updateEditor(editor);
       }
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
@@ -413,4 +467,5 @@ export function deactivate(): void {
   }
   debounceTimers.clear();
   resultByUri.clear();
+  lastKnownShaByRoot.clear();
 }

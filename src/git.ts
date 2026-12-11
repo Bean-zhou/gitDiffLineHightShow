@@ -54,15 +54,20 @@ export function toRepoRelativePath(repoRoot: string, filePath: string): string |
 
 /**
  * 当前 HEAD 的 sha（无提交时为 null）。
- * 结果短时缓存（3 秒）：编辑时的高频刷新不反复启 git 进程，
- * 外部提交后最多 3 秒生效，.git/HEAD 监听还会主动使缓存失效。
+ * 结果短时缓存（3 秒）：编辑时的高频刷新不反复启 git 进程。
+ * forceRefresh=true 跳过缓存直接查 git（窗口聚焦/轮询探活时用，避免拿到旧 sha）。
+ * 注意：git commit 不改 .git/HEAD 文件本身，而是更新 .git/refs/heads/<分支>，
+ * 外部提交的感知主要靠监听 refs，缓存失效也由此触发。
  */
 const shaCache = new Map<string, { sha: string | null; expiresAt: number }>();
 const SHA_TTL_MS = 3000;
 
-export async function getHeadSha(repoRoot: string): Promise<string | null> {
+export async function getHeadSha(
+  repoRoot: string,
+  forceRefresh = false,
+): Promise<string | null> {
   const hit = shaCache.get(repoRoot);
-  if (hit && hit.expiresAt > Date.now()) {
+  if (!forceRefresh && hit && hit.expiresAt > Date.now()) {
     return hit.sha;
   }
   let sha: string | null = null;

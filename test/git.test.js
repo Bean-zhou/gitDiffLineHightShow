@@ -54,6 +54,29 @@ test('真实仓库：相对 HEAD 的修改与新增行', async (t) => {
   assert.equal(r.deletions, 1);
 });
 
+test('强制刷新绕过 sha 缓存拿到新提交（提交后高亮不延迟的回归）', async (t) => {
+  const repo = makeRepo(t);
+  const file = path.join(repo, 'file.txt');
+  fs.writeFileSync(file, 'one\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-m', 'first');
+  clearGitCache();
+
+  const root = await findRepoRoot(repo);
+  const sha1 = await getHeadSha(root);
+  assert.ok(sha1);
+
+  // 外部再提交一次；普通读可能还命中 3 秒缓存，强制刷新必须拿到新 sha 与新基线
+  fs.writeFileSync(file, 'two\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-m', 'second');
+  const sha2 = await getHeadSha(root, true);
+  assert.ok(sha2);
+  assert.notEqual(sha2, sha1);
+  assert.equal(await getHeadSha(root), sha2);
+  assert.deepEqual(splitLines(await getHeadContent(root, 'file.txt')), ['two']);
+});
+
 test('子目录文件相对路径正确；未跟踪文件无 HEAD 内容', async (t) => {
   const repo = makeRepo(t);
   fs.mkdirSync(path.join(repo, 'sub'));
