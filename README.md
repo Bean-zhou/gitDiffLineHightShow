@@ -1,5 +1,7 @@
 # Git HEAD 改动高亮（VS Code 插件）
 
+## 安装，将build中的git-head-diff-highlighter-0.1.0.vsix 下载到本地，然后通过本地安装。
+
 高亮显示**当前打开文件**相对于**最近一次 Git 提交（HEAD）**的改动：
 
 - **新增行**整行绿色高亮
