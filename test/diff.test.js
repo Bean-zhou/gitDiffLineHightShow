@@ -75,6 +75,39 @@ test('ignoreWhitespace 只改缩进不算改动', () => {
   assert.equal(diffLines(oldLines, newLines, true).insertions, 0);
 });
 
+test('回归：大文件中间插入一行，后续行不应被误标', () => {
+  const oldLines = Array.from({ length: 5000 }, (_, i) => 'line-' + i);
+  const newLines = [...oldLines.slice(0, 10), 'INSERTED', ...oldLines.slice(10)];
+  const r = diffLines(oldLines, newLines);
+  assert.deepEqual(r.addedLines, [10]);
+  assert.deepEqual(r.modifiedLines, []);
+  assert.equal(r.insertions, 1);
+  assert.equal(r.deletions, 0);
+});
+
+test('回归：大文件首行插入 + 末行修改，中间行不应被误标', () => {
+  const oldLines = Array.from({ length: 5000 }, (_, i) => 'line-' + i);
+  const newLines = ['NEW-FIRST', ...oldLines];
+  newLines[5000] = 'CHANGED-LAST';
+  const r = diffLines(oldLines, newLines);
+  assert.deepEqual(r.addedLines, [0]);
+  assert.deepEqual(r.modifiedLines, [5000]);
+  assert.equal(r.insertions, 2);
+  assert.equal(r.deletions, 1);
+});
+
+test('回归：缓冲区末尾假空行不拖垮大文件中间插入的对齐', () => {
+  // 模拟旧收集方式：文件以换行结尾时缓冲区多一个 ''，公共后缀无法匹配，
+  // 中间段一直延伸到文件末尾——此时也不能把后续行全标成改动。
+  const oldLines = Array.from({ length: 5000 }, (_, i) => 'line-' + i);
+  const newLines = [...oldLines.slice(0, 10), 'INSERTED', ...oldLines.slice(10), ''];
+  const r = diffLines(oldLines, newLines);
+  assert.deepEqual(r.addedLines, [10, 5001]);
+  assert.deepEqual(r.modifiedLines, []);
+  assert.equal(r.insertions, 2);
+  assert.equal(r.deletions, 0);
+});
+
 test('重复行重排：至少保证插入/删除计数自洽', () => {
   const r = diffLines(['a', 'b', 'a'], ['a', 'a', 'b']);
   assert.equal(r.insertions, 1);

@@ -139,14 +139,11 @@ async function updateEditor(editor: vscode.TextEditor): Promise<void> {
   const myEpoch = epoch;
   const fsPath = doc.uri.fsPath;
 
-  // 收集当前缓冲区行（包含未保存的修改）
-  const newLines: string[] = [];
-  let totalChars = 0;
-  for (let i = 0; i < doc.lineCount; i++) {
-    const text = doc.lineAt(i).text;
-    newLines.push(text);
-    totalChars += text.length;
-  }
+  // 收集当前缓冲区行（包含未保存的修改）。用 splitLines 与 HEAD 侧保持同一套归一化：
+  // 逐行收集（doc.lineAt）会在文件以换行结尾时多出一个假空行，使公共后缀永远匹配不上
+  // （中间段被拖到文件末尾、插入点后的行全被误标），且该空行本身也会被误标为新增。
+  const newLines = splitLines(doc.getText());
+  const totalChars = newLines.reduce((sum, l) => sum + l.length, 0);
   const maxChars = cfg<number>('maxFileSizeKB', 1024) * 1024;
   if (totalChars > maxChars || looksBinary(newLines.slice(0, 200).join('\n'))) {
     clearEditorDecorations(editor);

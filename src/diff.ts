@@ -43,8 +43,9 @@ export function splitLines(content: string): string[] {
 /**
  * Myers 算法：返回把 a 变成 b 的最短编辑脚本（均为 key 数组）。
  * 仅供中间段调用，且中间段一侧为空时由上层直接处理。
+ * maxD 为允许的最大编辑距离（按 trace 内存预算反推）；超出时返回 null，由调用方回退。
  */
-function myersOps(a: string[], b: string[]): Op[] {
+function myersOps(a: string[], b: string[], maxD = Infinity): Op[] | null {
   const n = a.length;
   const m = b.length;
   const max = n + m;
@@ -53,7 +54,7 @@ function myersOps(a: string[], b: string[]): Op[] {
   const trace: number[][] = [];
 
   let foundD = -1;
-  outer: for (let d = 0; d <= max; d++) {
+  outer: for (let d = 0; d <= max && d <= maxD; d++) {
     trace.push(v.slice());
     for (let k = -d; k <= d; k += 2) {
       let x: number;
@@ -73,6 +74,10 @@ function myersOps(a: string[], b: string[]): Op[] {
         break outer;
       }
     }
+  }
+
+  if (foundD < 0) {
+    return null; // 编辑距离超过 maxD（如整段重写），交给调用方回退
   }
 
   const ops: Op[] = [];
@@ -109,7 +114,11 @@ function myersOps(a: string[], b: string[]): Op[] {
   return ops;
 }
 
-const MAX_MYERS_PRODUCT = 9_000_000; // 中间段 a.length*b.length 超过此值退化为整段替换
+// Myers 的 trace 每层存一份长度 2*(n+m)+1 的数组，总元素数随编辑距离 D 线性增长；
+// 按此预算反推允许的最大 D。局部改动（在文件任意位置插/改几行）D 很小、总能精确对齐，
+// 只有整段重写（D 接近 n+m）才回退为整段替换。旧逻辑按 n*m 设阈值会把大文件里的
+// 局部插入（如第 10 行插一行、后面还有 5000 行）误判为整段替换，后续行全被标成改动。
+const MAX_TRACE_ELEMENTS = 9_000_000;
 
 /** 对比老文本（HEAD）与新文本（当前缓冲区），返回高亮所需的行分类。 */
 export function diffLines(
@@ -163,25 +172,33 @@ export function diffLines(
         newIndex: prefix,
       });
     }
-  } else if (midA.length * midB.length > MAX_MYERS_PRODUCT) {
-    // 超大中间段：整段替换（old 全删、new 全插），分类时归入同一变更块
-    for (let i = 0; i < midA.length; i++) {
-      ops.push({ type: 'delete', oldIndex: prefix + i, newIndex: prefix });
-    }
-    for (let j = 0; j < midB.length; j++) {
-      ops.push({
-        type: 'insert',
-        oldIndex: prefix + midA.length,
-        newIndex: prefix + j,
-      });
-    }
   } else {
-    for (const op of myersOps(midA, midB)) {
-      ops.push({
-        type: op.type,
-        oldIndex: op.oldIndex < 0 ? prefix : prefix + op.oldIndex,
-        newIndex: op.newIndex < 0 ? prefix : prefix + op.newIndex,
-      });
+    const total = midA.length + midB.length;
+    const maxD = Math.max(
+      1,
+      Math.floor(MAX_TRACE_ELEMENTS / (2 * total + 1)),
+    );
+    const segmentOps = myersOps(midA, midB, maxD);
+    if (segmentOps) {
+      for (const op of segmentOps) {
+        ops.push({
+          type: op.type,
+          oldIndex: op.oldIndex < 0 ? prefix : prefix + op.oldIndex,
+          newIndex: op.newIndex < 0 ? prefix : prefix + op.newIndex,
+        });
+      }
+    } else {
+      // 编辑距离过大（如整段重写）：整段替换（old 全删、new 全插），分类时归入同一变更块
+      for (let i = 0; i < midA.length; i++) {
+        ops.push({ type: 'delete', oldIndex: prefix + i, newIndex: prefix });
+      }
+      for (let j = 0; j < midB.length; j++) {
+        ops.push({
+          type: 'insert',
+          oldIndex: prefix + midA.length,
+          newIndex: prefix + j,
+        });
+      }
     }
   }
 
